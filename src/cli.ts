@@ -1,0 +1,106 @@
+#!/usr/bin/env node
+import { writeFile } from "node:fs/promises";
+import { Command, CommanderError, InvalidArgumentError } from "commander";
+import { transcribeVideo } from "./index.js";
+import { render } from "./format.js";
+import { DEFAULT_MODEL } from "./transcribe.js";
+import { MissingBinaryError } from "./proc.js";
+import { OUTPUT_FORMATS, type OutputFormat } from "./types.js";
+
+interface CliOptions {
+  format: OutputFormat;
+  output?: string;
+  language: string;
+  model: string;
+  forceWhisper: boolean;
+  chunk: number;
+}
+
+function parseFormat(value: string): OutputFormat {
+  if ((OUTPUT_FORMATS as readonly string[]).includes(value)) {
+    return value as OutputFormat;
+  }
+  throw new InvalidArgumentError(`Format must be one of: ${OUTPUT_FORMATS.join(", ")}.`);
+}
+
+function parseChunk(value: string): number {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) {
+    throw new InvalidArgumentError("Chunk length must be a positive number of seconds.");
+  }
+  return n;
+}
+
+function log(message: string): void {
+  process.stderr.write(`${message}\n`);
+}
+
+async function main(): Promise<void> {
+  const program = new Command();
+
+  program
+    .name("yt-transcribe")
+    .description(
+      "Transcribe a YouTube video. Uses existing captions when available, " +
+        "otherwise transcribes the audio locally with Whisper (fully on-device).",
+    )
+    .argument("<url|videoId>", "YouTube URL or 11-character video id")
+    .option("-f, --format <txt|srt|vtt|json>", "output format", parseFormat, "txt")
+    .option("-o, --output <file>", "write transcript to a file instead of stdout")
+    .option("-l, --language <code>", "caption language code", "en")
+    .option("-m, --model <id>", "Whisper model id", DEFAULT_MODEL)
+    .option("--force-whisper", "ignore captions and always run local ASR", false)
+    .option("--chunk <seconds>", "Whisper chunk length in seconds", parseChunk, 30)
+    .showHelpAfterError()
+    .exitOverride()
+    .action(async (input: string, opts: CliOptions) => {
+      const result = await transcribeVideo(input, {
+        language: opts.language,
+        model: opts.model,
+        forceWhisper: opts.forceWhisper,
+        chunkLengthS: opts.chunk,
+        onProgress: log,
+      });
+
+      if (result.segments.length === 0) {
+        log("Warning: transcript is empty.");
+      }
+
+      const rendered = render(result, opts.format);
+      if (opts.output) {
+        await writeFile(opts.output, rendered.endsWith("\n") ? rendered : `${rendered}\n`, "utf8");
+        log(`Wrote ${result.segments.length} segments to ${opts.output} (source: ${result.source}).`);
+      } else {
+        process.stdout.write(rendered.endsWith("\n") ? rendered : `${rendered}\n`);
+      }
+    });
+
+  await program.parseAsync(process.argv);
+}
+
+main().catch((err: unknown) => {
+  if (err instanceof MissingBinaryError) {
+    log(err.message);
+    process.exit(127);
+  }
+  if (err instanceof CommanderError) {
+    // Help/version requests print their own output and exit cleanly.
+    if (err.code === "commander.helpDisplayed" || err.code === "commander.version") {
+      process.exit(0);
+    }
+    // Bad argument/option values (e.g. an unknown --format) → exit 2.
+    if (
+      err.code === "commander.invalidArgument" ||
+      err.code === "commander.missingArgument" ||
+      err.code === "commander.unknownOption" ||
+      err.code === "commander.excessArguments" ||
+      err.code === "commander.missingMandatoryOptionValue" ||
+      err.code === "commander.optionMissingArgument"
+    ) {
+      process.exit(2);
+    }
+    process.exit(err.exitCode || 1);
+  }
+  log(err instanceof Error ? `Error: ${err.message}` : `Error: ${String(err)}`);
+  process.exit(1);
+});
