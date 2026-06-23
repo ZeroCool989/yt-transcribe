@@ -51,6 +51,26 @@ export function watchUrl(videoId: string): string {
   return `https://www.youtube.com/watch?v=${videoId}`;
 }
 
+/** How to supply YouTube auth cookies to yt-dlp (needed for gated videos). */
+export interface CookieOptions {
+  /** Read cookies from an installed browser, e.g. "chrome", "safari", "firefox". */
+  cookiesFromBrowser?: string;
+  /** Read cookies from a Netscape-format cookies.txt file. */
+  cookiesFile?: string;
+}
+
+/** Build the yt-dlp cookie arguments from {@link CookieOptions}. */
+export function cookieArgs(options: CookieOptions = {}): string[] {
+  const args: string[] = [];
+  if (options.cookiesFromBrowser) {
+    args.push("--cookies-from-browser", options.cookiesFromBrowser);
+  }
+  if (options.cookiesFile) {
+    args.push("--cookies", options.cookiesFile);
+  }
+  return args;
+}
+
 /**
  * Verify the external binaries we rely on are installed.
  * Throws {@link MissingBinaryError} for the first missing one.
@@ -72,11 +92,13 @@ export async function fetchCaptions(
   url: string,
   lang: string,
   onProgress?: ProgressCallback,
+  ytdlpArgs: readonly string[] = [],
 ): Promise<Segment[] | null> {
   const dir = await mkdtemp(join(tmpdir(), "yt-transcribe-subs-"));
   try {
     onProgress?.("Checking for captions…");
     await run("yt-dlp", [
+      ...ytdlpArgs,
       "--skip-download",
       "--write-subs",
       "--write-auto-subs",
@@ -119,12 +141,21 @@ function score(filename: string): number {
 export async function downloadAudio(
   url: string,
   onProgress?: ProgressCallback,
+  ytdlpArgs: readonly string[] = [],
 ): Promise<Float32Array> {
   const dir = await mkdtemp(join(tmpdir(), "yt-transcribe-audio-"));
   try {
     onProgress?.("Downloading audio…");
     const template = join(dir, "audio.%(ext)s");
-    await run("yt-dlp", ["-f", "bestaudio/best", "--no-playlist", "-o", template, url]);
+    await run("yt-dlp", [
+      ...ytdlpArgs,
+      "-f",
+      "bestaudio/best",
+      "--no-playlist",
+      "-o",
+      template,
+      url,
+    ]);
 
     const downloaded = (await readdir(dir)).filter((f) => f.startsWith("audio."));
     const audioFile = downloaded[0];

@@ -14,6 +14,8 @@ interface CliOptions {
   model: string;
   forceWhisper: boolean;
   chunk: number;
+  cookiesFromBrowser?: string;
+  cookies?: string;
 }
 
 function parseFormat(value: string): OutputFormat {
@@ -51,6 +53,11 @@ async function main(): Promise<void> {
     .option("-m, --model <id>", "Whisper model id", DEFAULT_MODEL)
     .option("--force-whisper", "ignore captions and always run local ASR", false)
     .option("--chunk <seconds>", "Whisper chunk length in seconds", parseChunk, 30)
+    .option(
+      "--cookies-from-browser <browser>",
+      "load YouTube cookies from a browser (e.g. chrome, safari, firefox) for gated videos",
+    )
+    .option("--cookies <file>", "load YouTube cookies from a Netscape-format cookies.txt file")
     .showHelpAfterError()
     .exitOverride()
     .action(async (input: string, opts: CliOptions) => {
@@ -59,6 +66,8 @@ async function main(): Promise<void> {
         model: opts.model,
         forceWhisper: opts.forceWhisper,
         chunkLengthS: opts.chunk,
+        cookiesFromBrowser: opts.cookiesFromBrowser,
+        cookiesFile: opts.cookies,
         onProgress: log,
       });
 

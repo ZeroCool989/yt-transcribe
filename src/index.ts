@@ -1,14 +1,16 @@
 import {
   assertBinaries,
+  cookieArgs,
   downloadAudio,
   extractVideoId,
   fetchCaptions,
   watchUrl,
+  type CookieOptions,
 } from "./download.js";
 import { DEFAULT_MODEL, transcribeAudio } from "./transcribe.js";
 import type { ProgressCallback, Segment, TranscriptResult } from "./types.js";
 
-export interface TranscribeVideoOptions {
+export interface TranscribeVideoOptions extends CookieOptions {
   /** Caption language code to request. Default "en". */
   language?: string;
   /** Whisper model id. Default {@link DEFAULT_MODEL}. */
@@ -42,11 +44,12 @@ export async function transcribeVideo(
 
   const videoId = extractVideoId(input);
   const url = watchUrl(videoId);
+  const ytdlpArgs = cookieArgs(options);
 
   await assertBinaries();
 
   if (!forceWhisper) {
-    const captions = await fetchCaptions(url, language, onProgress);
+    const captions = await fetchCaptions(url, language, onProgress, ytdlpArgs);
     if (captions && captions.length > 0) {
       onProgress?.(`Found captions (${captions.length} segments).`);
       return { videoId, source: "captions", language, segments: captions };
@@ -54,7 +57,7 @@ export async function transcribeVideo(
     onProgress?.("No captions found; falling back to local transcription.");
   }
 
-  const audio = await downloadAudio(url, onProgress);
+  const audio = await downloadAudio(url, onProgress, ytdlpArgs);
   const segments: Segment[] = await transcribeAudio(audio, {
     model,
     chunkLengthS,
@@ -64,7 +67,15 @@ export async function transcribeVideo(
   return { videoId, source: "whisper", language, segments };
 }
 
-export { extractVideoId, fetchCaptions, downloadAudio, assertBinaries, watchUrl } from "./download.js";
+export {
+  extractVideoId,
+  fetchCaptions,
+  downloadAudio,
+  assertBinaries,
+  watchUrl,
+  cookieArgs,
+} from "./download.js";
+export type { CookieOptions } from "./download.js";
 export { transcribeAudio, DEFAULT_MODEL, SAMPLE_RATE } from "./transcribe.js";
 export { parseVtt, parseTimestamp, stripInlineTags } from "./vtt.js";
 export {
