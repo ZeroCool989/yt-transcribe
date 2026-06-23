@@ -64,6 +64,16 @@ yt-transcribe VIDEO_ID --cookies cookies.txt
 yt-transcribe VIDEO_ID -f srt > out.srt
 ```
 
+## Web UI
+
+A Next.js + Tailwind front end lives in [`web/`](web/) for browsing, reading, and
+downloading transcripts — and transcribing uploaded files in the browser
+(progress streamed live). Run it from the repo root:
+
+```bash
+npm run web   # serves http://localhost:5173
+```
+
 During development (no build step needed):
 
 ```bash

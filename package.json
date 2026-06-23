@@ -28,7 +28,8 @@
     "dev": "tsx src/cli.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "start": "node dist/cli.js"
+    "start": "node dist/cli.js",
+    "web": "bash web/dev.sh"
   },
   "dependencies": {
     "@huggingface/transformers": "^3.3.3",
