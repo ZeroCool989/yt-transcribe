@@ -4,3 +4,7 @@ dist/
 .env
 .DS_Store
 .cache/
+
+# Local media drop zone (keep the folder + its README only)
+media/*
+!media/README.md
