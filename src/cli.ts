@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { writeFile } from "node:fs/promises";
 import { Command, CommanderError, InvalidArgumentError } from "commander";
-import { transcribeVideo } from "./index.js";
+import { transcribeFile, transcribeVideo } from "./index.js";
 import { render } from "./format.js";
 import { DEFAULT_MODEL } from "./transcribe.js";
 import { MissingBinaryError } from "./proc.js";
@@ -16,6 +16,7 @@ interface CliOptions {
   chunk: number;
   cookiesFromBrowser?: string;
   cookies?: string;
+  file?: string;
 }
 
 function parseFormat(value: string): OutputFormat {
@@ -44,9 +45,10 @@ async function main(): Promise<void> {
     .name("yt-transcribe")
     .description(
       "Transcribe a YouTube video. Uses existing captions when available, " +
-        "otherwise transcribes the audio locally with Whisper (fully on-device).",
+        "otherwise transcribes the audio locally with Whisper (fully on-device). " +
+        "Pass --file to transcribe an already-downloaded audio/video file instead.",
     )
-    .argument("<url|videoId>", "YouTube URL or 11-character video id")
+    .argument("[url|videoId]", "YouTube URL or 11-character video id (omit when using --file)")
     .option("-f, --format <txt|srt|vtt|json>", "output format", parseFormat, "txt")
     .option("-o, --output <file>", "write transcript to a file instead of stdout")
     .option("-l, --language <code>", "caption language code", "en")
@@ -54,22 +56,46 @@ async function main(): Promise<void> {
     .option("--force-whisper", "ignore captions and always run local ASR", false)
     .option("--chunk <seconds>", "Whisper chunk length in seconds", parseChunk, 30)
     .option(
+      "--file <path>",
+      "transcribe a local audio/video file with Whisper instead of a YouTube video",
+    )
+    .option(
       "--cookies-from-browser <browser>",
       "load YouTube cookies from a browser (e.g. chrome, safari, firefox) for gated videos",
     )
     .option("--cookies <file>", "load YouTube cookies from a Netscape-format cookies.txt file")
     .showHelpAfterError()
     .exitOverride()
-    .action(async (input: string, opts: CliOptions) => {
-      const result = await transcribeVideo(input, {
-        language: opts.language,
-        model: opts.model,
-        forceWhisper: opts.forceWhisper,
-        chunkLengthS: opts.chunk,
-        cookiesFromBrowser: opts.cookiesFromBrowser,
-        cookiesFile: opts.cookies,
-        onProgress: log,
-      });
+    .action(async (input: string | undefined, opts: CliOptions) => {
+      if (opts.file && input) {
+        program.error("Pass either a YouTube URL/id or --file, not both.", {
+          exitCode: 2,
+          code: "commander.invalidArgument",
+        });
+      }
+      if (!opts.file && !input) {
+        program.error("Provide a YouTube URL/id, or --file <path> for a local file.", {
+          exitCode: 2,
+          code: "commander.invalidArgument",
+        });
+      }
+
+      const result = opts.file
+        ? await transcribeFile(opts.file, {
+            language: opts.language,
+            model: opts.model,
+            chunkLengthS: opts.chunk,
+            onProgress: log,
+          })
+        : await transcribeVideo(input!, {
+            language: opts.language,
+            model: opts.model,
+            forceWhisper: opts.forceWhisper,
+            chunkLengthS: opts.chunk,
+            cookiesFromBrowser: opts.cookiesFromBrowser,
+            cookiesFile: opts.cookies,
+            onProgress: log,
+          });
 
       if (result.segments.length === 0) {
         log("Warning: transcript is empty.");

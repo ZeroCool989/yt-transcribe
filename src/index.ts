@@ -1,6 +1,8 @@
+import { stat } from "node:fs/promises";
 import {
   assertBinaries,
   cookieArgs,
+  decodeAudioFile,
   downloadAudio,
   extractVideoId,
   fetchCaptions,
@@ -67,10 +69,58 @@ export async function transcribeVideo(
   return { videoId, source: "whisper", language, segments };
 }
 
+/** Options for {@link transcribeFile}. */
+export interface TranscribeFileOptions {
+  /** Whisper model id. Default {@link DEFAULT_MODEL}. */
+  model?: string;
+  /** Whisper window size in seconds. Default 30. */
+  chunkLengthS?: number;
+  /** Language label recorded on the result. Default "en". */
+  language?: string;
+  /** Progress messages, intended for stderr. */
+  onProgress?: ProgressCallback;
+}
+
+/**
+ * Transcribe a local audio or video file with Whisper, fully on-device.
+ *
+ * This bypasses YouTube entirely — useful when the media has already been
+ * downloaded (e.g. through a browser) or is not from YouTube at all. Only
+ * ffmpeg is required; yt-dlp is not.
+ */
+export async function transcribeFile(
+  path: string,
+  options: TranscribeFileOptions = {},
+): Promise<TranscriptResult> {
+  const { model = DEFAULT_MODEL, chunkLengthS = 30, language = "en", onProgress } = options;
+
+  let stats;
+  try {
+    stats = await stat(path);
+  } catch {
+    throw new Error(`Input file not found: "${path}"`);
+  }
+  if (!stats.isFile()) {
+    throw new Error(`Input path is not a file: "${path}"`);
+  }
+
+  await assertBinaries(["ffmpeg"]);
+
+  const audio = await decodeAudioFile(path, onProgress);
+  const segments: Segment[] = await transcribeAudio(audio, {
+    model,
+    chunkLengthS,
+    onProgress,
+  });
+
+  return { inputFile: path, source: "whisper", language, segments };
+}
+
 export {
   extractVideoId,
   fetchCaptions,
   downloadAudio,
+  decodeAudioFile,
   assertBinaries,
   watchUrl,
   cookieArgs,

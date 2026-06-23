@@ -53,6 +53,13 @@ yt-transcribe https://youtu.be/VIDEO_ID --force-whisper
 # Use a larger model and 20-second chunks, emit JSON
 yt-transcribe VIDEO_ID -m onnx-community/whisper-small.en --chunk 20 -f json
 
+# Transcribe an already-downloaded audio/video file (no YouTube, ffmpeg only)
+yt-transcribe --file ./talk.m4a -f srt -o talk.srt
+
+# Pass cookies for age-gated or sign-in-required videos
+yt-transcribe VIDEO_ID --cookies-from-browser chrome
+yt-transcribe VIDEO_ID --cookies cookies.txt
+
 # Progress goes to stderr, transcript to stdout — piping stays clean
 yt-transcribe VIDEO_ID -f srt > out.srt
 ```
@@ -73,6 +80,9 @@ npm run dev -- https://youtu.be/VIDEO_ID -f srt
 | `-m, --model <id>`          | `onnx-community/whisper-base.en` | Whisper ONNX model id                      |
 | `--force-whisper`           | `false`                          | Ignore captions, always run local ASR      |
 | `--chunk <seconds>`         | `30`                             | Whisper window length in seconds           |
+| `--file <path>`             | —                                | Transcribe a local audio/video file (skips YouTube; omit the URL) |
+| `--cookies-from-browser <b>`| —                                | Load YouTube cookies from a browser (`chrome`, `safari`, …) |
+| `--cookies <file>`          | —                                | Load YouTube cookies from a `cookies.txt` file |
 
 Exit codes: `0` success, `1` runtime error, `2` invalid argument, `127` missing
 binary.
@@ -92,11 +102,24 @@ console.log(result.source); // "captions" | "whisper"
 console.log(render(result, "srt"));
 ```
 
-`transcribeVideo` returns a `TranscriptResult`:
+To transcribe a local file instead of a YouTube video, use `transcribeFile`
+(ffmpeg only — no yt-dlp, no captions step):
+
+```ts
+import { transcribeFile, render } from "yt-transcribe";
+
+const result = await transcribeFile("./talk.m4a", {
+  onProgress: (msg) => console.error(msg),
+});
+console.log(render(result, "srt"));
+```
+
+Both functions return a `TranscriptResult`:
 
 ```ts
 interface TranscriptResult {
-  videoId: string;
+  videoId?: string; // set for YouTube input
+  inputFile?: string; // set for local-file input
   source: "captions" | "whisper";
   language: string;
   segments: { start: number; end: number; text: string }[];

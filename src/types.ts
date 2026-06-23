@@ -11,10 +11,12 @@ export interface Segment {
 /** Where a transcript came from. */
 export type TranscriptSource = "captions" | "whisper";
 
-/** The full result of transcribing a video. */
+/** The full result of transcribing a video or local file. */
 export interface TranscriptResult {
-  /** The 11-character YouTube video id. */
-  videoId: string;
+  /** The 11-character YouTube video id, when the input was a YouTube video. */
+  videoId?: string;
+  /** The local file path, when transcribing a file rather than a video. */
+  inputFile?: string;
   /** How the transcript was produced. */
   source: TranscriptSource;
   /** BCP-47-ish language code requested (e.g. "en"). */

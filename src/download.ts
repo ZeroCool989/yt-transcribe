@@ -163,27 +163,40 @@ export async function downloadAudio(
       throw new Error("yt-dlp did not produce an audio file.");
     }
 
-    onProgress?.("Decoding audio…");
-    const pcm = await runBinary("ffmpeg", [
-      "-i",
-      join(dir, audioFile),
-      "-ar",
-      "16000",
-      "-ac",
-      "1",
-      "-f",
-      "f32le",
-      "-acodec",
-      "pcm_f32le",
-      "-loglevel",
-      "error",
-      "pipe:1",
-    ]);
-
-    return pcmBufferToFloat32(pcm);
+    return decodeAudioFile(join(dir, audioFile), onProgress);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+/**
+ * Decode any local audio/video file to raw mono 16 kHz f32le PCM via ffmpeg,
+ * returning it as a Float32Array suitable for Whisper. ffmpeg accepts any
+ * container/codec it was built with, so this works for both extracted audio
+ * and full video files.
+ */
+export async function decodeAudioFile(
+  path: string,
+  onProgress?: ProgressCallback,
+): Promise<Float32Array> {
+  onProgress?.("Decoding audio…");
+  const pcm = await runBinary("ffmpeg", [
+    "-i",
+    path,
+    "-ar",
+    "16000",
+    "-ac",
+    "1",
+    "-f",
+    "f32le",
+    "-acodec",
+    "pcm_f32le",
+    "-loglevel",
+    "error",
+    "pipe:1",
+  ]);
+
+  return pcmBufferToFloat32(pcm);
 }
 
 /**
