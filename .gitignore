@@ -8,3 +8,6 @@ dist/
 # Local media drop zone (keep the folder + its README only)
 media/*
 !media/README.md
+
+# Local tool links
+.tools/

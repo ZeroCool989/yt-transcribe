@@ -19,6 +19,51 @@ function sanitizeBase(name: string): string {
   return cleaned || "transcript";
 }
 
+type ErrorKind = "youtube" | "network" | "binary" | "generic";
+
+/**
+ * Turn a raw library/yt-dlp error into a short, friendly message + a kind the
+ * UI can use to show the right hint ("YouTube refused", "try again", …).
+ */
+function classifyError(err: unknown): { kind: ErrorKind; message: string } {
+  const raw = err instanceof Error ? err.message : String(err);
+  const text = raw.toLowerCase();
+
+  // Missing yt-dlp / ffmpeg on PATH.
+  if (
+    text.includes("not found") &&
+    (text.includes("yt-dlp") || text.includes("ffmpeg") || text.includes("install"))
+  ) {
+    return { kind: "binary", message: raw };
+  }
+
+  // YouTube actively refusing the download.
+  if (
+    /sign in to confirm|not a bot|http error 403|403 forbidden|video unavailable|private video|this video is|members-only|age[- ]restrict|geo|blocked|removed by the uploader|429|too many requests/.test(
+      text,
+    )
+  ) {
+    return {
+      kind: "youtube",
+      message: "YouTube refused the download for this video.",
+    };
+  }
+
+  // Network / DNS / connection problems (incl. the sandbox network block).
+  if (
+    /getaddrinfo|enotfound|econnrefused|econnreset|etimedout|network is unreachable|temporary failure in name resolution|unable to download|failed to resolve|connection (refused|reset|timed out)/.test(
+      text,
+    )
+  ) {
+    return {
+      kind: "network",
+      message: "Couldn't reach YouTube from this machine (network blocked or offline).",
+    };
+  }
+
+  return { kind: "generic", message: raw };
+}
+
 export async function POST(req: Request): Promise<Response> {
   ensureToolsOnPath();
 
@@ -71,10 +116,8 @@ export async function POST(req: Request): Promise<Response> {
 
         send({ type: "done", base, segments: result.segments.length });
       } catch (err) {
-        send({
-          type: "error",
-          message: err instanceof Error ? err.message : String(err),
-        });
+        const { kind, message } = classifyError(err);
+        send({ type: "error", kind, message });
       } finally {
         controller.close();
       }

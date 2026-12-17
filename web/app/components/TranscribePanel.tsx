@@ -1,80 +1,12 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { useRouter } from "next/navigation";
-
-type Status = "idle" | "running" | "done" | "error";
+import { useTranscribe } from "./TranscribeProvider";
 
 export function TranscribePanel() {
-  const router = useRouter();
+  const { start, busy, status, label, lines, error } = useTranscribe();
   const fileRef = useRef<HTMLInputElement>(null);
   const [url, setUrl] = useState("");
-  const [status, setStatus] = useState<Status>("idle");
-  const [lines, setLines] = useState<string[]>([]);
-  const [error, setError] = useState<string | null>(null);
-
-  const busy = status === "running";
-
-  function pushLine(msg: string) {
-    setLines((prev) => [...prev, msg]);
-  }
-
-  async function run(body: FormData) {
-    setStatus("running");
-    setLines([]);
-    setError(null);
-
-    let res: Response;
-    try {
-      res = await fetch("/api/transcribe", { method: "POST", body });
-    } catch (e) {
-      setStatus("error");
-      setError(e instanceof Error ? e.message : "Request failed");
-      return;
-    }
-    if (!res.body) {
-      setStatus("error");
-      setError("No response stream");
-      return;
-    }
-
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    let doneBase: string | null = null;
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-
-      const events = buffer.split("\n\n");
-      buffer = events.pop() ?? "";
-      for (const evt of events) {
-        const dataLine = evt.split("\n").find((l) => l.startsWith("data:"));
-        if (!dataLine) continue;
-        let payload: { type: string; message?: string; base?: string };
-        try {
-          payload = JSON.parse(dataLine.slice(5).trim());
-        } catch {
-          continue;
-        }
-        if (payload.type === "progress") pushLine(payload.message ?? "");
-        else if (payload.type === "error") {
-          setStatus("error");
-          setError(payload.message ?? "Transcription failed");
-          return;
-        } else if (payload.type === "done") {
-          doneBase = payload.base ?? null;
-          pushLine("Done.");
-        }
-      }
-    }
-
-    setStatus("done");
-    router.refresh();
-    if (doneBase) router.push(`/transcript/${encodeURIComponent(doneBase)}`);
-  }
 
   function onSubmitFile(e: React.FormEvent) {
     e.preventDefault();
@@ -82,16 +14,22 @@ export function TranscribePanel() {
     if (!file) return;
     const fd = new FormData();
     fd.append("file", file);
-    void run(fd);
+    start(fd, file.name);
   }
 
   function onSubmitUrl(e: React.FormEvent) {
     e.preventDefault();
-    if (!url.trim()) return;
+    const trimmed = url.trim();
+    if (!trimmed) return;
     const fd = new FormData();
-    fd.append("url", url.trim());
-    void run(fd);
+    fd.append("url", trimmed);
+    start(fd, trimmed);
+    setUrl("");
   }
+
+  // Only mirror the live log here while the panel's own job is active; the
+  // global status bar carries progress everywhere else as you browse.
+  const showInlineLog = status === "running" || lines.length > 0 || error;
 
   return (
     <section className="rounded-xl border border-neutral-800 bg-neutral-900/40 p-5">
@@ -138,27 +76,20 @@ export function TranscribePanel() {
         </form>
       </div>
 
-      {(busy || lines.length > 0 || error) && (
+      {busy && (
+        <p className="mt-4 text-xs text-neutral-500">
+          Transcribing {label} — you can open any transcript or browse around; this keeps
+          running and you&apos;ll be notified when it&apos;s done.
+        </p>
+      )}
+
+      {showInlineLog && lines.length > 0 && (
         <div className="mt-5 rounded-lg border border-neutral-800 bg-neutral-950 p-3">
-          <div className="mb-1 flex items-center gap-2 text-xs">
-            {busy && <Spinner />}
-            <span className={error ? "text-red-400" : "text-neutral-400"}>
-              {error ? `Error: ${error}` : busy ? "Transcribing…" : "Finished"}
-            </span>
-          </div>
-          {lines.length > 0 && (
-            <pre className="max-h-40 overflow-auto whitespace-pre-wrap font-mono text-xs leading-relaxed text-neutral-500">
-              {lines.join("\n")}
-            </pre>
-          )}
+          <pre className="max-h-40 overflow-auto whitespace-pre-wrap font-mono text-xs leading-relaxed text-neutral-500">
+            {lines.join("\n")}
+          </pre>
         </div>
       )}
     </section>
-  );
-}
-
-function Spinner() {
-  return (
-    <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-neutral-600 border-t-indigo-400" />
   );
 }
